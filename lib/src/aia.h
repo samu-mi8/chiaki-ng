@@ -76,6 +76,9 @@ bool chiaki_aia_blob_add_pem(const char *pem, size_t pem_len);
 
 char *chiaki_aia_blob_take(size_t *len_out);
 
+// The CA file OpenSSL trusts by default, for when libcurl names none; NULL if there is none.
+const char *chiaki_aia_default_ca_file(void);
+
 // Combine the configured CA file with cached issuers; NULL means no CA file.
 char *chiaki_aia_blob_with_ca(FILE *ca_file, size_t *len_out);
 

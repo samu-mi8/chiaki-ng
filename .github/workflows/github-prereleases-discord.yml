@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   github-releases-to-discord:
+    # posts to the upstream Discord, so forks skip it
+    if: github.repository == 'chiaki-ng/chiaki-ng'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
