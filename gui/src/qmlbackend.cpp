@@ -47,6 +47,20 @@ static bool detailedVerboseTelemetryEnabled()
 
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
 
+#ifdef Q_OS_WINDOWS
+// Windows does not count controller input as user activity, so the display turned off mid-stream.
+// Keep it on while a stream runs, as video players do. ES_CONTINUOUS holds the request on the
+// calling thread (the GUI thread here) until it is cleared again.
+static void setStreamKeepsDisplayOn(bool on)
+{
+    EXECUTION_STATE state = ES_CONTINUOUS;
+    if (on)
+        state |= ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED;
+    if (!SetThreadExecutionState(state))
+        qCWarning(chiakiGui) << "SetThreadExecutionState failed:" << GetLastError();
+}
+#endif
+
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)
 {
     static qint64 last_sample_us = 0;
@@ -953,6 +967,9 @@ void QmlBackend::startSession(bool emit_session_changed)
         emit sessionChanged(session);
 
     sleep_inhibit->inhibit();
+#ifdef Q_OS_WINDOWS
+    setStreamKeepsDisplayOn(true);
+#endif
 }
 
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
@@ -1185,6 +1202,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         emit sessionChanged(session);
 
         sleep_inhibit->release();
+#ifdef Q_OS_WINDOWS
+        setStreamKeepsDisplayOn(false);
+#endif
         setDiscoveryEnabled(true);
 #ifdef Q_OS_WINDOWS
         qCInfo(chiakiGui) << "Checking sleep state: ";
