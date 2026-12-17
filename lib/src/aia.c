@@ -463,4 +463,9 @@ ChiakiErrorCode chiaki_aia_recover(
 	*pem_len_out = 0;
 	return CHIAKI_ERR_UNKNOWN;
 }
+
+const char *chiaki_aia_default_ca_file(void)
+{
+	return NULL;
+}
 #endif
