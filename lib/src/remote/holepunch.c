@@ -2249,6 +2249,14 @@ ws_connect_attempt:
             else {
                 const char *ca_path = NULL;
                 CURLcode ca_info_res = curl_easy_getinfo(curl, CURLINFO_CAINFO, &ca_path);
+                // CAINFO_BLOB replaces the trust store, so a libcurl that names no CA file (it then
+                // trusts OpenSSL's default paths) needs those roots in the blob, or nothing anchors the chain
+                if(ca_info_res == CURLE_OK && !ca_path)
+                {
+                    ca_path = chiaki_aia_default_ca_file();
+                    if(ca_path)
+                        CHIAKI_LOGI(session->log, "websocket_thread_func: libcurl names no CA file, using OpenSSL's default %s", ca_path);
+                }
                 FILE *ca_file = ca_path ? fopen(ca_path, "rb") : NULL;
                 if(ca_info_res == CURLE_OK && (!ca_path || ca_file))
                     aia_blob = chiaki_aia_blob_with_ca(ca_file, &aia_blob_len);
