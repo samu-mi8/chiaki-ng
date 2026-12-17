@@ -1,0 +1,92 @@
+name: Build chiaki-ng deb
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/build-deb.sh
+      - .github/workflows/build-deb.yml
+      - gui/chiaking.desktop
+      - gui/io.github.streetpea.Chiaki4deck.appdata.xml
+  # the release workflow calls this, then attaches the tested packages
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-deb:
+    name: Build deb ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: docker.io/library/debian:trixie
+    steps:
+      # without git in the container, checkout falls back to a tarball and skips the submodules
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Add QmlWebEngine Import
+        run: |
+          cp scripts/qtwebengine_import.qml gui/src/qml/
+
+      - name: Build deb
+        env:
+          DEB_MAINTAINER: "${{ github.repository_owner }} <${{ github.repository_owner }}@users.noreply.github.com>"
+        run: |
+          scripts/build-deb.sh deb
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiaki-ng-deb-${{ matrix.arch }}
+          path: deb/*.deb
+          if-no-files-found: error
+
+  test-deb:
+    name: Install deb ${{ matrix.arch }} on a clean system
+    needs: build-deb
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: docker.io/library/debian:trixie
+    steps:
+      - name: Get the deb
+        uses: actions/download-artifact@v8
+        with:
+          name: chiaki-ng-deb-${{ matrix.arch }}
+
+      - name: Install it with apt
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./chiaki-ng_*.deb
+
+      - name: Check that every library resolves
+        run: |
+          ldd /usr/bin/chiaki
+          if ldd /usr/bin/chiaki | grep -q 'not found'; then
+            echo "chiaki has unresolved libraries" >&2
+            exit 1
+          fi
+          test -f /usr/share/applications/chiaking.desktop
+          # the PSN login needs the WebEngine QML module, which only the Depends pull in
+          ls -d /usr/lib/*/qt6/qml/QtWebEngine
