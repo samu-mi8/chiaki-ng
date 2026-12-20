@@ -69,7 +69,8 @@
     <string name="preferences_export_settings_title">Export Settings</string>
     <string name="preferences_export_settings_summary">Warning: These resulting file can contain your secret Remote Play keys! Do not share them.</string>
     <string name="preferences_import_settings_title">Import Settings</string>
-    <string name="preferences_import_settings_summary">Import Settings from JSON</string>
+    <string name="preferences_import_settings_summary">Import consoles from an Android JSON export or a chiaki-ng desktop .ini file</string>
+    <string name="toast_import_done">Consoles imported</string>
     <string name="preferences_registered_hosts_summary">Currently registered: %d</string>
     <string name="preferences_resolution_title">Resolution</string>
     <string name="preferences_fps_title">FPS</string>

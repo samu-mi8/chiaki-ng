@@ -145,7 +145,8 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 	{
 		val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
 			addCategory(Intent.CATEGORY_OPENABLE)
-			type = "application/json"
+			// .ini files have no reliable MIME type, so any file can be picked
+			type = "*/*"
 		}
 		startActivityForResult(intent, PICK_SETTINGS_JSON_REQUEST)
 	}

@@ -49,7 +49,7 @@ jobs:
       # the maintainer's machine. The debug APK is signed with a throwaway debug key.
       - name: Build APKs
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease assembleDebug
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7

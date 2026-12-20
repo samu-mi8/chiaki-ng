@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.room.*
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -145,6 +146,38 @@ fun exportAndShareAllSettings(activity: Activity, scope: CoroutineScope)
 	}
 }
 
+private fun settingsFromJson(text: String): SerializedSettings
+{
+	val reader = JsonReader.of(Buffer().writeUtf8(text))
+	val adapter = moshi().serializedSettingsAdapter()
+
+	var format: String? = null
+	var version: Int? = null
+	var settingsValue: Any? = null
+
+	reader.beginObject()
+	while(reader.hasNext())
+	{
+		when(reader.nextName())
+		{
+			KEY_FORMAT -> format = reader.nextString()
+			KEY_VERSION -> version = reader.nextInt()
+			KEY_SETTINGS -> settingsValue = reader.readJsonValue()
+			else -> reader.skipValue()
+		}
+	}
+	reader.endObject()
+
+	if(format == null || version == null || settingsValue == null)
+		throw IOException("Missing format, version or settings from JSON")
+	if(format != FORMAT)
+		throw IOException("Value of format is invalid")
+	if(version != VERSION) // Add migrations here when necessary
+		throw IOException("Value of version is invalid")
+
+	return adapter.fromJsonValue(settingsValue) ?: throw JsonDataException("Failed to parse Settings JSON")
+}
+
 fun importSettingsFromUri(activity: Activity, uri: Uri, scope: CoroutineScope)
 {
 	fun loadFail(msg: String)
@@ -158,36 +191,17 @@ fun importSettingsFromUri(activity: Activity, uri: Uri, scope: CoroutineScope)
 
 	try
 	{
-		val inputStream = activity.contentResolver.openInputStream(uri) ?: throw IOException()
-		val buffer = inputStream.source().buffer()
-		val reader = JsonReader.of(buffer)
-		val adapter = moshi().serializedSettingsAdapter()
+		val text = activity.contentResolver.openInputStream(uri)?.use {
+			it.source().buffer().readUtf8()
+		} ?: throw IOException()
 
-		var format: String? = null
-		var version: Int? = null
-		var settingsValue: Any? = null
-
-		reader.beginObject()
-		while(reader.hasNext())
-		{
-			when(reader.nextName())
-			{
-				KEY_FORMAT -> format = reader.nextString()
-				KEY_VERSION -> version = reader.nextInt()
-				KEY_SETTINGS -> settingsValue = reader.readJsonValue()
-			}
-		}
-		reader.endObject()
-
-		if(format == null || version == null || settingsValue == null)
-			throw IOException("Missing format, version or settings from JSON")
-		if(format != FORMAT)
-			throw IOException("Value of format is invalid")
-		if(version != VERSION) // Add migrations here when necessary
-			throw IOException("Value of version is invalid")
-
-		val settings = adapter.fromJsonValue(settingsValue) ?: throw JsonDataException("Failed to parse Settings JSON")
-		Log.i("SerializedSettings", "would import: $settings")
+		// The Android export is JSON, the desktop client writes QSettings INI files
+		val settings =
+			if(text.trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("{"))
+				settingsFromJson(text)
+			else
+				serializedSettingsFromQSettingsIni(text)
+		Log.i("SerializedSettings", "would import ${settings.registeredHosts.size} registered and ${settings.manualHosts.size} manual hosts")
 
 		MaterialAlertDialogBuilder(activity)
 			.setMessage(activity.getString(R.string.alert_message_import,
@@ -207,8 +221,11 @@ fun importSettingsFromUri(activity: Activity, uri: Uri, scope: CoroutineScope)
 			.setTitle(R.string.alert_title_import)
 			.setNegativeButton(R.string.action_import_cancel) { _, _ ->  }
 			.setPositiveButton(R.string.action_import_import) { _, _ ->
-				scope.launch(Dispatchers.IO) {
-					getDatabase(activity).importDao().import(settings)
+				scope.launch {
+					withContext(Dispatchers.IO) {
+						getDatabase(activity).importDao().import(settings)
+					}
+					Toast.makeText(activity, R.string.toast_import_done, Toast.LENGTH_SHORT).show()
 				}
 			}
 			.create()
@@ -230,48 +247,60 @@ fun importSettingsFromUri(activity: Activity, uri: Uri, scope: CoroutineScope)
 abstract class ImportDao
 {
 	@Insert
-	abstract fun insertRegisteredHosts(hosts: List<RegisteredHost>)
+	abstract fun insertRegisteredHost(host: RegisteredHost): Long
+
+	@Update
+	abstract fun updateRegisteredHost(host: RegisteredHost)
 
 	@Insert
-	abstract fun insertManualHosts(hosts: List<ManualHost>)
+	abstract fun insertManualHost(host: ManualHost)
 
-	class IdWithMac(val id: Long, val mac: MacAddress)
+	@Update
+	abstract fun updateManualHost(host: ManualHost)
 
-	@Query("SELECT id, server_mac AS mac FROM registered_host WHERE server_mac IN (:macs)")
-	abstract fun registeredHostsByMac(macs: List<MacAddress>): List<IdWithMac>
+	@Query("SELECT * FROM registered_host WHERE server_mac = :mac LIMIT 1")
+	abstract fun registeredHostByMac(mac: MacAddress): RegisteredHost?
 
+	@Query("SELECT * FROM manual_host")
+	abstract fun allManualHosts(): List<ManualHost>
+
+	/**
+	 * Importing the same file twice must not duplicate anything: registered hosts are matched
+	 * by MAC and get the imported keys, manual hosts are matched by address.
+	 */
 	@Transaction
-	fun import(settings: SerializedSettings)
+	open fun import(settings: SerializedSettings)
 	{
-		insertRegisteredHosts(
-			settings.registeredHosts.map {
-				RegisteredHost(
-					target = it.target,
-					apSsid = it.apSsid,
-					apBssid = it.apBssid,
-					apKey = it.apKey,
-					apName = it.apName,
-					serverMac = it.serverMac,
-					serverNickname = it.serverNickname,
-					rpRegistKey = it.rpRegistKey,
-					rpKeyType = it.rpKeyType,
-					rpKey = it.rpKey
-				)
-		})
-
-		val macs = settings.manualHosts.mapNotNull { it.serverMac }
-		val idMacs =
-			if(macs.isNotEmpty())
-				registeredHostsByMac(macs)
+		for(it in settings.registeredHosts)
+		{
+			val host = RegisteredHost(
+				target = it.target,
+				apSsid = it.apSsid,
+				apBssid = it.apBssid,
+				apKey = it.apKey,
+				apName = it.apName,
+				serverMac = it.serverMac,
+				serverNickname = it.serverNickname,
+				rpRegistKey = it.rpRegistKey,
+				rpKeyType = it.rpKeyType,
+				rpKey = it.rpKey
+			)
+			val existing = registeredHostByMac(it.serverMac)
+			if(existing != null)
+				updateRegisteredHost(host.copy(id = existing.id))
 			else
-				listOf()
+				insertRegisteredHost(host)
+		}
 
-		insertManualHosts(
-			settings.manualHosts.map {
-				ManualHost(
-					host = it.host,
-					registeredHost = idMacs.firstOrNull { regHost -> regHost.mac == it.serverMac }?.id
-				)
-		})
+		val manualHosts = allManualHosts()
+		for(it in settings.manualHosts)
+		{
+			val registeredHostId = it.serverMac?.let { mac -> registeredHostByMac(mac)?.id }
+			val existing = manualHosts.firstOrNull { manual -> manual.host.equals(it.host, ignoreCase = true) }
+			if(existing == null)
+				insertManualHost(ManualHost(host = it.host, registeredHost = registeredHostId))
+			else if(registeredHostId != null && existing.registeredHost != registeredHostId)
+				updateManualHost(existing.copy(registeredHost = registeredHostId))
+		}
 	}
 }
