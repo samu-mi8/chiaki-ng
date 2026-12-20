@@ -12,6 +12,8 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
 import com.metallic.chiaki.R
 import com.metallic.chiaki.common.ext.RevealActivity
+import com.metallic.chiaki.common.ext.drawBehindSystemBars
+import com.metallic.chiaki.common.ext.padForSystemBars
 import com.metallic.chiaki.databinding.ActivityRegistBinding
 import com.metallic.chiaki.lib.RegistInfo
 import com.metallic.chiaki.lib.Target
@@ -40,8 +42,10 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		drawBehindSystemBars()
 		binding = ActivityRegistBinding.inflate(layoutInflater)
 		setContentView(binding.root)
+		binding.rootLayout.padForSystemBars(ime = true)
 		handleReveal()
 
 		viewModel = ViewModelProvider(this).get(RegistViewModel::class.java)

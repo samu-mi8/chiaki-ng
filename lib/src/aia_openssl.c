@@ -98,7 +98,14 @@ void *chiaki_aia_trust_store(CURL *connection)
 		return store;
 	}
 #endif
-	if((!file && !path) || X509_STORE_load_locations(store, file, path) != 1)
+	if(!file && !path) {
+		// libcurl built without a default CA bundle (e.g. --with-ca-fallback, as nixpkgs does)
+		// names neither and lets OpenSSL use its default verify paths, so trust the same roots
+		if(X509_STORE_set_default_paths(store) != 1)
+			goto error;
+		return store;
+	}
+	if(X509_STORE_load_locations(store, file, path) != 1)
 		goto error;
 	return store;
 error:
@@ -109,6 +116,29 @@ error:
 void chiaki_aia_trust_store_free(void *store)
 {
 	X509_STORE_free(store);
+}
+
+const char *chiaki_aia_default_ca_file(void)
+{
+	// The same file X509_STORE_set_default_paths loads: $SSL_CERT_FILE, else OpenSSL's built-in default
+	const char *env_name = X509_get_default_cert_file_env();
+	const char *candidates[] = {
+		env_name ? getenv(env_name) : NULL,
+		X509_get_default_cert_file(),
+	};
+	for(size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
+	{
+		const char *candidate = candidates[i];
+		if(!candidate || !*candidate)
+			continue;
+		FILE *f = fopen(candidate, "rb");
+		if(f)
+		{
+			fclose(f);
+			return candidate;
+		}
+	}
+	return NULL;
 }
 
 bool chiaki_aia_verify_with_store(

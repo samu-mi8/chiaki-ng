@@ -5,6 +5,7 @@ on:
 
 jobs:
   close-issues:
+    if: github.repository == 'chiaki-ng/chiaki-ng'
     runs-on: ubuntu-latest
     permissions:
       issues: write
