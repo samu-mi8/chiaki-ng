@@ -9,6 +9,8 @@ import androidx.fragment.app.Fragment
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.metallic.chiaki.R
+import com.metallic.chiaki.common.ext.drawBehindSystemBars
+import com.metallic.chiaki.common.ext.padForSystemBars
 import com.metallic.chiaki.databinding.ActivitySettingsBinding
 
 interface TitleFragment
@@ -23,8 +25,11 @@ class SettingsActivity: AppCompatActivity(), PreferenceFragmentCompat.OnPreferen
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		drawBehindSystemBars()
 		binding = ActivitySettingsBinding.inflate(layoutInflater)
 		setContentView(binding.root)
+		binding.root.padForSystemBars(bottom = false)
+		binding.settingsFragment.padForSystemBars(left = false, top = false, right = false)
 		title = ""
 		setSupportActionBar(binding.toolbar)
 
