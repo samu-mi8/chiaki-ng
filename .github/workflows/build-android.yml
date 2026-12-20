@@ -1,0 +1,62 @@
+name: Build chiaki-ng Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fork-maintenance
+    paths:
+      - android/**
+      - lib/**
+      - cmake/**
+      - CMakeLists.txt
+      - .github/workflows/build-android.yml
+  pull_request:
+    paths:
+      - android/**
+      - lib/**
+      - cmake/**
+      - CMakeLists.txt
+      - .github/workflows/build-android.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # nanopb generates the Takion protocol sources at build time
+      - name: Install protobuf tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler python3-protobuf
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # The release APK stays unsigned here: it is signed outside CI so the key never leaves
+      # the maintainer's machine. The debug APK is signed with a throwaway debug key.
+      - name: Build APKs
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease assembleDebug
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiaki-ng-android
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
